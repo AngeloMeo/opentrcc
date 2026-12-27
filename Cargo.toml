@@ -1,0 +1,45 @@
+[package]
+name = "ax120rust"
+version = "1.0.0"
+edition = "2021"
+description = "Ultra-lightweight pure-Rust Win32 replacement for Thermalright Control Center (TRCC.exe) on Assassin X 120 R Digital"
+license = "MIT"
+repository = "https://github.com/AngeloMeo/opentrcc"
+readme = "README.md"
+keywords = ["thermalright", "trcc", "hid", "hardware-monitor", "windows"]
+categories = ["hardware-support", "os::windows-apis"]
+
+[[bin]]
+name = "Ax120Rust"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_IO",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+] }
+
+[build-dependencies]
+embed-manifest = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
