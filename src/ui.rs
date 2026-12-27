@@ -1,4 +1,5 @@
 use crate::controller::{DisplayController, RenderState};
+use crate::i18n::Language;
 use crate::segment::{CELSIUS_LED, DIGIT_LEDS, FAHRENHEIT_LED, LED_COUNT, PERCENT_LED};
 use crate::settings::{
     AppSettings, DisplayMetric, LedMode, LinkedColorStyle, RgbColor, SensorLinkSource,
@@ -37,16 +38,16 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
     DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetDlgItem,
-    GetMessageW, GetWindowTextW, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow, TrackPopupMenu,
-    TranslateMessage, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_AUTOHSCROLL, HICON,
-    ICONINFO, IDC_ARROW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_HSCROLL, WM_LBUTTONDBLCLK,
-    WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETFONT, WM_USER, WNDCLASSEXW, WS_BORDER,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    GetMessageW, GetWindowRect, GetWindowTextW, LoadCursorW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
+    TrackPopupMenu, TranslateMessage, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
+    ES_AUTOHSCROLL, HICON, ICONINFO, IDC_ARROW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MF_UNCHECKED, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, SW_RESTORE, SW_SHOW,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, WM_APP, WM_CLOSE, WM_COMMAND,
+    WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DRAWITEM, WM_HSCROLL, WM_LBUTTONDBLCLK, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP,
+    WM_SETFONT, WM_USER, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 const WM_TRAYICON: u32 = WM_USER + 1;
@@ -81,6 +82,7 @@ const IDM_AUTOROTATE: usize = 1015;
 const IDM_MODE_BASE: usize = 1020; // 1020..1025
 const IDM_LINKED_BANDS: usize = 1030;
 const IDM_FAHRENHEIT: usize = 1031;
+const IDM_LANG_BASE: usize = 1050; // 1050..1061 (12 Language::ALL variants)
 const IDM_EXIT: usize = 1099;
 
 // Settings window control IDs
@@ -119,6 +121,20 @@ const IDC_CHK_STARTUP: i32 = 2063;
 const IDC_CHK_START_MIN: i32 = 2064;
 const IDC_CHK_BLANK_EXIT: i32 = 2065;
 const IDC_BTN_OPEN_CFG: i32 = 2066;
+const IDC_BTN_LANG: i32 = 2067;
+
+// Static label IDs for live multi-language switching
+const IDC_LBL_SEC_DISPLAY: i32 = 2100;
+const IDC_LBL_SEC_UNIT: i32 = 2101;
+const IDC_LBL_SEC_LED: i32 = 2102;
+const IDC_LBL_BRIGHT_T: i32 = 2103;
+const IDC_LBL_SCALE_T: i32 = 2104;
+const IDC_LBL_TEMP_SRC: i32 = 2105;
+const IDC_LBL_LOAD_SRC: i32 = 2106;
+const IDC_LBL_STYLE: i32 = 2107;
+const IDC_LBL_SEC_PERF: i32 = 2108;
+const IDC_LBL_POLL_T: i32 = 2109;
+const IDC_LBL_TICK_T: i32 = 2110;
 
 struct UiRuntime {
     controller: Arc<DisplayController>,
@@ -479,17 +495,19 @@ unsafe extern "system" fn tray_wnd_proc(
 unsafe fn show_tray_menu(hwnd: HWND) {
     let cfg = UI_STATE.with(|cell| cell.borrow().as_ref().map(|rt| rt.controller.settings()));
     let Some(cfg) = cfg else { return };
+    let tr = cfg.language.strings();
 
     let menu = CreatePopupMenu();
     let sub_metric = CreatePopupMenu();
     let sub_mode = CreatePopupMenu();
+    let sub_lang = CreatePopupMenu();
 
     let append = |m, flags, id, text: &str| {
         let w = to_wide(text);
         AppendMenuW(m, flags, id, w.as_ptr());
     };
 
-    append(menu, MF_STRING, IDM_OPEN, "Apri impostazioni...");
+    append(menu, MF_STRING, IDM_OPEN, tr.tray_open);
     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
     append(
         menu,
@@ -500,16 +518,10 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 MF_UNCHECKED
             },
         IDM_POWER,
-        "Display acceso",
+        tr.tray_display_on,
     );
 
-    let metrics = [
-        "CPU Temperatura",
-        "CPU Uso %",
-        "GPU Temperatura",
-        "GPU Uso %",
-    ];
-    for (i, label) in metrics.iter().enumerate() {
+    for (i, label) in tr.tray_metrics.iter().enumerate() {
         let checked = !cfg.auto_rotate && (cfg.selected_metric as usize) == i;
         append(
             sub_metric,
@@ -528,19 +540,11 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 MF_UNCHECKED
             },
         IDM_AUTOROTATE,
-        "Rotazione automatica (Carousel)",
+        tr.tray_carousel,
     );
-    append(menu, MF_POPUP, sub_metric as usize, "Metrica display");
+    append(menu, MF_POPUP, sub_metric as usize, tr.tray_metric_menu);
 
-    let modes = [
-        "Statico",
-        "Respiro",
-        "Ciclo Colori",
-        "Arcobaleno",
-        "Temp Linked",
-        "Load Linked",
-    ];
-    for (i, label) in modes.iter().enumerate() {
+    for (i, label) in tr.modes.iter().enumerate() {
         let checked = !cfg.test_mode && (cfg.mode as usize) == i;
         append(
             sub_mode,
@@ -549,7 +553,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             label,
         );
     }
-    append(menu, MF_POPUP, sub_mode as usize, "Modalità LED");
+    append(menu, MF_POPUP, sub_mode as usize, tr.tray_mode_menu);
 
     append(
         menu,
@@ -560,7 +564,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 MF_UNCHECKED
             },
         IDM_LINKED_BANDS,
-        "Linked: Fasce TRCC (esatto)",
+        tr.tray_linked_bands,
     );
     append(
         menu,
@@ -571,10 +575,26 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 MF_UNCHECKED
             },
         IDM_FAHRENHEIT,
-        "Unità °F (Fahrenheit)",
+        tr.tray_fahrenheit,
     );
+
+    for (i, lang) in Language::ALL.iter().enumerate() {
+        append(
+            sub_lang,
+            MF_STRING
+                | if cfg.language == *lang {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                },
+            IDM_LANG_BASE + i,
+            lang.native_name(),
+        );
+    }
+    append(menu, MF_POPUP, sub_lang as usize, tr.tray_language_menu);
+
     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-    append(menu, MF_STRING, IDM_EXIT, "Esci");
+    append(menu, MF_STRING, IDM_EXIT, tr.tray_exit);
 
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
@@ -615,6 +635,9 @@ unsafe fn handle_tray_menu_command(id: usize) {
                     cfg.mode = LedMode::from_index(x - IDM_MODE_BASE);
                     cfg.test_mode = false;
                 }
+                x if (IDM_LANG_BASE..IDM_LANG_BASE + Language::ALL.len()).contains(&x) => {
+                    cfg.language = Language::from_index(x - IDM_LANG_BASE);
+                }
                 _ => {}
             });
             refresh_settings_window_if_open();
@@ -644,7 +667,15 @@ unsafe fn open_or_focus_settings() {
 
     let hinstance = GetModuleHandleW(ptr::null());
     let cls = to_wide("Ax120RustSettingsWnd");
-    let title = to_wide("Ax120Rust — Thermalright Assassin X 120 R Digital (Rust)");
+    let tr = UI_STATE
+        .with(|c| {
+            c.borrow()
+                .as_ref()
+                .map(|r| r.controller.settings().language)
+        })
+        .unwrap_or_default()
+        .strings();
+    let title = to_wide(tr.window_title);
 
     let hwnd = CreateWindowExW(
         0,
@@ -842,15 +873,7 @@ unsafe fn build_settings_controls(hwnd: HWND) {
         }
     });
 
-    mk_label(
-        IDC_LBL_STATUS,
-        "Connessione...",
-        18,
-        140,
-        270,
-        20,
-        font_normal,
-    );
+    mk_label(IDC_LBL_STATUS, "...", 18, 140, 270, 20, font_normal);
     mk_label(
         IDC_LBL_SENSORS,
         "CPU: --°C (--%)   GPU: --°C (--%)",
@@ -861,47 +884,24 @@ unsafe fn build_settings_controls(hwnd: HWND) {
         font_mono,
     );
 
-    mk_btn(IDC_BTN_KILL_CONFLICT, "Chiudi TRCC", 296, 142, 92, 34);
+    mk_btn(IDC_BTN_KILL_CONFLICT, "Close TRCC", 296, 142, 92, 34);
     mk_btn(IDC_BTN_POWER, "ON", 394, 142, 76, 34);
     mk_btn(IDC_BTN_TEST, "Test LED", 476, 142, 84, 34);
 
     // ── 2. Display & Carousel ────────────────────────────────────────
     let mut y = 194;
-    mk_label(
-        0,
-        "DISPLAY & ROTAZIONE (CAROUSEL)",
-        18,
-        y,
-        400,
-        20,
-        font_bold,
-    );
+    mk_label(IDC_LBL_SEC_DISPLAY, "", 18, y, 420, 20, font_bold);
     y += 24;
 
-    let metrics = ["CPU Temp", "CPU %", "GPU Temp", "GPU %"];
-    for (i, label) in metrics.iter().enumerate() {
-        mk_btn(
-            IDC_BTN_METRIC_BASE + i as i32,
-            label,
-            18 + i as i32 * 114,
-            y,
-            108,
-            32,
-        );
+    for i in 0..4 {
+        mk_btn(IDC_BTN_METRIC_BASE + i, "", 18 + i * 114, y, 108, 32);
     }
     mk_btn(IDC_BTN_UNIT, "°C", 478, y, 82, 32);
     y += 40;
 
-    mk_chk(
-        IDC_CHK_AUTOROTATE,
-        "Rotazione automatica ogni:",
-        18,
-        y,
-        212,
-        24,
-    );
+    mk_chk(IDC_CHK_AUTOROTATE, "", 18, y, 212, 24);
     mk_edit(IDC_EDT_ROTATE_SEC, "2.0", 234, y, 56, 24);
-    mk_label(0, "sec", 296, y + 3, 36, 20, font_normal);
+    mk_label(IDC_LBL_SEC_UNIT, "sec", 296, y + 3, 44, 20, font_normal);
     y += 30;
 
     let rot_labels = ["CPU °C", "CPU %", "GPU °C", "GPU %"];
@@ -918,31 +918,15 @@ unsafe fn build_settings_controls(hwnd: HWND) {
 
     // ── 3. Lighting & Colors ─────────────────────────────────────────
     y += 36;
-    mk_label(
-        0,
-        "ILLUMINAZIONE & COLORI (MODALITÀ TRCC)",
-        18,
-        y,
-        420,
-        20,
-        font_bold,
-    );
+    mk_label(IDC_LBL_SEC_LED, "", 18, y, 440, 20, font_bold);
     y += 24;
 
-    let modes = [
-        "Statico",
-        "Respiro",
-        "Ciclo Colori",
-        "Arcobaleno",
-        "Temp Linked",
-        "Load Linked",
-    ];
-    for (i, label) in modes.iter().enumerate() {
-        let col = (i % 3) as i32;
-        let row = (i / 3) as i32;
+    for i in 0..6 {
+        let col = i % 3;
+        let row = i / 3;
         mk_btn(
-            IDC_BTN_MODE_BASE + i as i32,
-            label,
+            IDC_BTN_MODE_BASE + i,
+            "",
             18 + col * 182,
             y + row * 36,
             176,
@@ -957,21 +941,21 @@ unsafe fn build_settings_controls(hwnd: HWND) {
     }
     mk_btn(IDC_BTN_CUR_COLOR, "", 302, y, 28, 28);
     mk_label(IDC_LBL_HEX, "#00FFFF", 336, y + 5, 78, 20, font_mono);
-    mk_btn(IDC_BTN_PICK_COLOR, "Scegli colore...", 432, y, 128, 28);
+    mk_btn(IDC_BTN_PICK_COLOR, "", 432, y, 128, 28);
     y += 40;
 
-    mk_label(0, "Luminosità:", 18, y + 4, 82, 20, font_normal);
-    mk_track(IDC_TRK_BRIGHT, 100, y, 146, 28, 0, 100);
+    mk_label(IDC_LBL_BRIGHT_T, "", 18, y + 4, 84, 20, font_normal);
+    mk_track(IDC_TRK_BRIGHT, 102, y, 144, 28, 0, 100);
     mk_label(IDC_LBL_BRIGHT, "65%", 250, y + 4, 44, 20, font_mono);
 
-    mk_label(0, "Scala HW:", 308, y + 4, 70, 20, font_normal);
+    mk_label(IDC_LBL_SCALE_T, "", 302, y + 4, 76, 20, font_normal);
     mk_track(IDC_TRK_SCALE, 380, y, 124, 28, 10, 100);
     mk_label(IDC_LBL_SCALE, "40%", 508, y + 4, 48, 20, font_mono);
     y += 38;
 
     // Dark segmented selectors for Temp Linked & Load Linked sources
     let src_labels = ["CPU", "GPU", "Auto"];
-    mk_label(0, "Temp Linked:", 18, y + 4, 92, 20, font_normal);
+    mk_label(IDC_LBL_TEMP_SRC, "", 18, y + 4, 92, 20, font_normal);
     for (i, label) in src_labels.iter().enumerate() {
         mk_btn(
             IDC_BTN_TEMP_SRC_BASE + i as i32,
@@ -983,7 +967,7 @@ unsafe fn build_settings_controls(hwnd: HWND) {
         );
     }
 
-    mk_label(0, "Load Linked:", 288, y + 4, 88, 20, font_normal);
+    mk_label(IDC_LBL_LOAD_SRC, "", 282, y + 4, 94, 20, font_normal);
     for (i, label) in src_labels.iter().enumerate() {
         mk_btn(
             IDC_BTN_LOAD_SRC_BASE + i as i32,
@@ -997,51 +981,31 @@ unsafe fn build_settings_controls(hwnd: HWND) {
     y += 34;
 
     // Dark segmented selector for Linked color style
-    mk_label(0, "Stile Linked:", 18, y + 4, 92, 20, font_normal);
-    mk_btn(
-        IDC_BTN_STYLE_BASE,
-        "Fasce TRCC (<30/50/70/90)",
-        112,
-        y,
-        232,
-        26,
-    );
-    mk_btn(IDC_BTN_STYLE_BASE + 1, "Gradiente fluido", 352, y, 208, 26);
+    mk_label(IDC_LBL_STYLE, "", 18, y + 4, 92, 20, font_normal);
+    mk_btn(IDC_BTN_STYLE_BASE, "", 112, y, 232, 26);
+    mk_btn(IDC_BTN_STYLE_BASE + 1, "", 352, y, 208, 26);
 
     // ── 4. Performance & System ──────────────────────────────────────
     y += 40;
-    mk_label(0, "PRESTAZIONI & SISTEMA", 18, y, 360, 20, font_bold);
+    mk_label(IDC_LBL_SEC_PERF, "", 18, y, 400, 20, font_bold);
     y += 26;
 
-    mk_label(0, "Polling (ms):", 18, y + 3, 90, 20, font_normal);
-    mk_edit(IDC_EDT_POLL_MS, "1000", 110, y, 66, 24);
+    mk_label(IDC_LBL_POLL_T, "", 18, y + 3, 92, 20, font_normal);
+    mk_edit(IDC_EDT_POLL_MS, "1000", 112, y, 64, 24);
 
-    mk_label(0, "Tick anim. (ms):", 196, y + 3, 108, 20, font_normal);
+    mk_label(IDC_LBL_TICK_T, "", 192, y + 3, 112, 20, font_normal);
     mk_edit(IDC_EDT_TICK_MS, "150", 306, y, 60, 24);
 
-    mk_btn(IDC_BTN_APPLY_PERF, "Applica tempi", 418, y - 2, 142, 28);
+    mk_btn(IDC_BTN_APPLY_PERF, "", 418, y - 2, 142, 28);
     y += 34;
 
-    mk_chk(
-        IDC_CHK_STARTUP,
-        "Avvia con Windows (senza UAC)",
-        18,
-        y,
-        254,
-        24,
-    );
-    mk_chk(
-        IDC_CHK_START_MIN,
-        "Avvia minimizzato nella tray",
-        284,
-        y,
-        260,
-        24,
-    );
+    mk_chk(IDC_CHK_STARTUP, "", 18, y, 260, 24);
+    mk_chk(IDC_CHK_START_MIN, "", 284, y, 276, 24);
     y += 28;
 
-    mk_chk(IDC_CHK_BLANK_EXIT, "Spegni LED all'uscita", 18, y, 220, 24);
-    mk_btn(IDC_BTN_OPEN_CFG, "Apri settings.json", 408, y - 2, 152, 28);
+    mk_chk(IDC_CHK_BLANK_EXIT, "", 18, y, 204, 24);
+    mk_btn(IDC_BTN_LANG, "", 232, y - 2, 166, 28);
+    mk_btn(IDC_BTN_OPEN_CFG, "", 408, y - 2, 152, 28);
 }
 
 unsafe fn sync_controls_from_settings(hwnd: HWND) {
@@ -1052,23 +1016,66 @@ unsafe fn sync_controls_from_settings(hwnd: HWND) {
         (rt.controller.settings(), rt.conflict_name.clone())
     });
 
+    let tr = cfg.language.strings();
+    let title_w = to_wide(tr.window_title);
+    SetWindowTextW(hwnd, title_w.as_ptr());
+
     set_text(
         hwnd,
         IDC_BTN_POWER,
         if cfg.global_on { "ON" } else { "OFF" },
     );
+    set_text(hwnd, IDC_BTN_TEST, tr.test_led);
     set_text(
         hwnd,
         IDC_BTN_UNIT,
         if cfg.use_fahrenheit { "°F" } else { "°C" },
     );
 
+    set_text(hwnd, IDC_LBL_SEC_DISPLAY, tr.sec_display);
+    for (i, label) in tr.metrics.iter().enumerate() {
+        set_text(hwnd, IDC_BTN_METRIC_BASE + i as i32, label);
+    }
+    set_text(hwnd, IDC_CHK_AUTOROTATE, tr.auto_rotate_every);
+    set_text(hwnd, IDC_LBL_SEC_UNIT, tr.sec_unit);
+
+    set_text(hwnd, IDC_LBL_SEC_LED, tr.sec_lighting);
+    for (i, label) in tr.modes.iter().enumerate() {
+        set_text(hwnd, IDC_BTN_MODE_BASE + i as i32, label);
+    }
+    set_text(hwnd, IDC_BTN_PICK_COLOR, tr.pick_color);
+    set_text(hwnd, IDC_LBL_BRIGHT_T, tr.brightness);
+    set_text(hwnd, IDC_LBL_SCALE_T, tr.hw_scale);
+    set_text(hwnd, IDC_LBL_TEMP_SRC, tr.temp_linked_lbl);
+    set_text(hwnd, IDC_LBL_LOAD_SRC, tr.load_linked_lbl);
+    set_text(hwnd, IDC_BTN_TEMP_SRC_BASE + 2, tr.src_auto);
+    set_text(hwnd, IDC_BTN_LOAD_SRC_BASE + 2, tr.src_auto);
+    set_text(hwnd, IDC_LBL_STYLE, tr.linked_style_lbl);
+    set_text(hwnd, IDC_BTN_STYLE_BASE, tr.style_trcc_bands);
+    set_text(hwnd, IDC_BTN_STYLE_BASE + 1, tr.style_smooth);
+
+    set_text(hwnd, IDC_LBL_SEC_PERF, tr.sec_perf);
+    set_text(hwnd, IDC_LBL_POLL_T, tr.poll_ms);
+    set_text(hwnd, IDC_LBL_TICK_T, tr.anim_tick_ms);
+    set_text(hwnd, IDC_BTN_APPLY_PERF, tr.apply_timing);
+    set_text(hwnd, IDC_CHK_STARTUP, tr.startup_windows);
+    set_text(hwnd, IDC_CHK_START_MIN, tr.start_minimized);
+    set_text(hwnd, IDC_CHK_BLANK_EXIT, tr.blank_on_exit);
+    set_text(hwnd, IDC_BTN_OPEN_CFG, tr.open_settings_json);
+
+    let lang_btn_text = if cfg.language == Language::Auto {
+        format!("{} Auto ({}) ▾", tr.language_btn, cfg.language.short_code())
+    } else {
+        format!("{} {} ▾", tr.language_btn, cfg.language.native_name())
+    };
+    set_text(hwnd, IDC_BTN_LANG, &lang_btn_text);
+
     let kill_btn = GetDlgItem(hwnd, IDC_BTN_KILL_CONFLICT);
     if let Some(ref proc_name) = conflict {
         set_text(
             hwnd,
             IDC_BTN_KILL_CONFLICT,
-            &format!("Chiudi {}", proc_name.trim_end_matches(".exe")),
+            &format!("{} {}", tr.close_prefix, proc_name.trim_end_matches(".exe")),
         );
         ShowWindow(kill_btn, SW_SHOW);
     } else {
@@ -1124,19 +1131,20 @@ unsafe fn sync_controls_from_settings(hwnd: HWND) {
 }
 
 unsafe fn update_settings_live_labels(hwnd: HWND, r: &RenderState) {
-    let (use_f, conflict) = UI_STATE.with(|cell| {
+    let (use_f, lang, conflict) = UI_STATE.with(|cell| {
         let b = cell.borrow();
         let Some(rt) = b.as_ref() else {
-            return (false, None);
+            return (false, Language::Auto, None);
         };
-        (
-            rt.controller.settings().use_fahrenheit,
-            rt.conflict_name.clone(),
-        )
+        let s = rt.controller.settings();
+        (s.use_fahrenheit, s.language, rt.conflict_name.clone())
     });
+    let tr = lang.strings();
 
     let status = if let Some(proc_name) = conflict {
-        format!("Conflitto: {} attivo!", proc_name)
+        format!("{} {}", tr.conflict_prefix, proc_name)
+    } else if r.device_status.is_empty() {
+        tr.connecting.to_string()
     } else {
         r.device_status.clone()
     };
@@ -1470,6 +1478,44 @@ unsafe fn handle_settings_command(hwnd: HWND, id: i32) {
         IDC_CHK_BLANK_EXIT => {
             mutate_settings(true, |cfg| cfg.turn_off_on_exit = !cfg.turn_off_on_exit);
             sync_controls_from_settings(hwnd);
+        }
+        IDC_BTN_LANG => {
+            let cur_lang = UI_STATE
+                .with(|c| {
+                    c.borrow()
+                        .as_ref()
+                        .map(|r| r.controller.settings().language)
+                })
+                .unwrap_or_default();
+            let menu = CreatePopupMenu();
+            for (i, lang) in Language::ALL.iter().enumerate() {
+                let w = to_wide(lang.native_name());
+                let flags = MF_STRING
+                    | if cur_lang == *lang {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    };
+                AppendMenuW(menu, flags, i + 1, w.as_ptr());
+            }
+            let btn = GetDlgItem(hwnd, IDC_BTN_LANG);
+            let mut rc: RECT = std::mem::zeroed();
+            GetWindowRect(btn, &mut rc);
+            let picked = TrackPopupMenu(
+                menu,
+                TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
+                rc.left,
+                rc.bottom,
+                0,
+                hwnd,
+                ptr::null(),
+            );
+            DestroyMenu(menu);
+            if picked > 0 {
+                let new_lang = Language::from_index((picked - 1) as usize);
+                mutate_settings(true, |cfg| cfg.language = new_lang);
+                sync_controls_from_settings(hwnd);
+            }
         }
         IDC_BTN_OPEN_CFG => {
             UI_STATE.with(|c| {

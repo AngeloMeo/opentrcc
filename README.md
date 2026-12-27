@@ -1,11 +1,15 @@
-# Ax120Rust
+# opentrcc (Ax120Rust)
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square)
 ![Language](https://img.shields.io/badge/language-Rust%20%2B%20Win32-DEA584?style=flat-square)
-![Binary Size](https://img.shields.io/badge/binary-~480%20KB%20standalone-00B2FF?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~490%20KB%20standalone-00B2FF?style=flat-square)
+![Languages](https://img.shields.io/badge/i18n-11%20languages%20%2B%20Auto-8B5CF6?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)
 
-An ultra-lightweight, open-source, pure-Rust Windows replacement for Thermalright Control Center (`TRCC.exe`) built specifically for the **Thermalright Assassin X 120 R Digital** (`USB VID 0416 / PID 8001`).
+An ultra-lightweight, open-source, pure-Rust Windows replacement for **Thermalright Control Center (`TRCC.exe`)**.
+
+> **Current Hardware Support Notice:**  
+> This project is proposed as a lightweight, zero-bloat replacement for `TRCC.exe`, **currently tested and verified exclusively on the Thermalright Assassin X 120 R Digital (`USB VID 0416 / PID 8001`, Style 1 / 30 LEDs)**. Support for additional Thermalright Digital coolers (Peerless Assassin Digital, Phantom Spirit Digital, LF/AK series, Intel CPUs, AMD GPUs) is planned — see [AGENTS.md](AGENTS.md) if you'd like to contribute!
 
 <p align="center">
   <img src="docs/screenshot.png" alt="Ax120Rust Dark-Mode Settings UI" width="460" />
@@ -77,6 +81,7 @@ Measured back-to-back on **Windows 11 — AMD Ryzen 5 9600X (6C/12T) + NVIDIA Ge
   * **Brightness (`0–100%`)** and **Hardware Color Scale (`10–100%`, default `40%` matching TRCC)**
   * **Master ON/OFF** switch & **Test LED** cycle (White → Red → Green → Blue)
 * **System & Reliability**
+  * **Multi-language UI (TRCC parity):** automatic Windows language detection (`Auto`) + instant live switching across **11 languages** (`English`, `Italiano`, `Deutsch`, `Français`, `Español`, `Português`, `Русский`, `简体中文`, `繁體中文`, `日本語`, `한국어`)
   * Dark-mode native Win32 UI with live 30-LED vector preview
   * System tray quick menu (Power, Metric, Carousel, Mode, Linked Style, °C/°F)
   * Configurable sensor poll interval (`250–5000 ms`) & animation tick (`50–500 ms`)
@@ -86,10 +91,23 @@ Measured back-to-back on **Windows 11 — AMD Ryzen 5 9600X (6C/12T) + NVIDIA Ge
 
 ---
 
-## Supported Hardware & Requirements
+## Verified Test Build & Requirements
 
-* **Cooler:** Thermalright **Assassin X 120 R Digital** (`VID_0416&PID_8001`, 30 LEDs / Style 1)
+All functionality and benchmarks in this README were verified on the following reference build:
+
+| Component | Verified Hardware / Software |
+| :--- | :--- |
+| **Cooler** | **Thermalright Assassin X 120 R Digital** (`VID_0416&PID_8001`, 30 LEDs / Style 1) |
+| **CPU** | AMD Ryzen 5 9600X (6-Core / 12-Thread, Zen 5 / AM5) |
+| **Motherboard** | ASUS TUF GAMING B650-PLUS WIFI |
+| **RAM** | 32 GB DDR5 |
+| **GPU** | NVIDIA GeForce GTX 1660 SUPER (+ AMD Radeon iGPU) |
+| **OS** | Windows 11 Pro (x64, Build 26200) |
+| **Kernel Driver** | [PawnIO](https://pawnio.eu/) `2.0.1.0` (`AMDFamily17.bin` v0.2.11 embedded) |
+
+### Requirements
 * **OS:** Windows 10 / 11 (x64)
+* **Cooler:** Currently tested **only** on Thermalright **Assassin X 120 R Digital** (`0416:8001`). Other `0416:8001` models use different LED counts/remap tables and are not yet enabled.
 * **CPU Temperature (AMD Ryzen Zen 1–5 / Family 17h–1Ah):** requires [PawnIO](https://pawnio.eu/) installed (signed kernel driver used by LibreHardwareMonitor/FanControl; `AMDFamily17.bin` is embedded directly in `Ax120Rust.exe`). Runs elevated (`requireAdministrator`) to read the SMN thermal register `0x00059800` (`Tctl/Tdie`).
 * **GPU Telemetry:** NVIDIA GPUs via system `nvml.dll` (included with NVIDIA GeForce drivers).
 * **CPU Load:** Built-in Win32 `GetSystemTimes()` (no driver required).

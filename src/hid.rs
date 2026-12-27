@@ -104,7 +104,7 @@ impl HidLedDevice {
             last_write: past,
             last_keepalive: past,
             last_reconnect_try: past,
-            status_text: "Ricerca dispositivo 0416:8001...".to_string(),
+            status_text: "Searching 0416:8001...".to_string(),
         }
     }
 
@@ -140,12 +140,11 @@ impl HidLedDevice {
                 // Non-fatal cold-boot init packet (firmware answers only once per power cycle)
                 self.try_send_cold_init();
 
-                self.status_text =
-                    format!("Connesso (0416:8001, report {}B)", self.output_report_len);
+                self.status_text = format!("HID 0416:8001 OK ({}B)", self.output_report_len);
                 true
             }
             None => {
-                self.status_text = "Dispositivo 0416:8001 non trovato".to_string();
+                self.status_text = "HID 0416:8001 not found".to_string();
                 false
             }
         }
@@ -210,7 +209,7 @@ impl HidLedDevice {
             self.last_keepalive = now;
             true
         } else {
-            self.status_text = "Disconnesso (tentativo riconnessione...)".to_string();
+            self.status_text = "HID 0416:8001 reconnecting...".to_string();
             self.disconnect();
             false
         }

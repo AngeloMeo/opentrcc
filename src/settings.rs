@@ -1,3 +1,4 @@
+use crate::i18n::Language;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -170,6 +171,7 @@ pub struct AppSettings {
     pub animation_tick_ms: u32,
     pub start_minimized: bool,
     pub turn_off_on_exit: bool,
+    pub language: Language,
 
     #[serde(skip)]
     pub test_mode: bool,
@@ -199,6 +201,7 @@ impl Default for AppSettings {
             animation_tick_ms: 150,
             start_minimized: true,
             turn_off_on_exit: true,
+            language: Language::Auto,
             test_mode: false,
         }
     }

@@ -2,6 +2,13 @@
 
 All notable changes to **Ax120Rust** will be documented in this file.
 
+## [1.1.0] - 2026-12-27
+
+### Added
+* Full multi-language UI & tray support (`Auto` via Windows `GetUserDefaultUILanguage()` + instant live switching across 11 TRCC languages: English, Italiano, Deutsch, Français, Español, Português, Русский, 简体中文, 繁體中文, 日本語, 한국어).
+* Verified reference hardware build section & clear AX120 Digital scope notice in `README.md`.
+* `AGENTS.md` architecture, protocol, and contributor/agent roadmap guide.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

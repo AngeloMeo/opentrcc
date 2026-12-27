@@ -3,6 +3,7 @@
 mod controller;
 mod effects;
 mod hid;
+mod i18n;
 mod segment;
 mod sensors;
 mod settings;
@@ -41,15 +42,16 @@ fn main() {
         return;
     }
 
+    let settings = AppSettings::load();
+    let tr = settings.language.strings();
+
     // Single-instance guard
     let mutex_name: Vec<u16> = "Local\\Ax120Rust_SingleInstance_Mutex\0"
         .encode_utf16()
         .collect();
     let mutex = unsafe { CreateMutexW(ptr::null(), 1, mutex_name.as_ptr()) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        let msg: Vec<u16> = "Ax120Rust è già in esecuzione nella system tray.\0"
-            .encode_utf16()
-            .collect();
+        let msg: Vec<u16> = format!("{}\0", tr.already_running).encode_utf16().collect();
         let title: Vec<u16> = "Ax120Rust\0".encode_utf16().collect();
         unsafe {
             MessageBoxW(
@@ -65,7 +67,6 @@ fn main() {
         return;
     }
 
-    let settings = AppSettings::load();
     let start_minimized = args.iter().any(|a| a.eq_ignore_ascii_case("--minimized"))
         || (args.len() <= 1 && AppSettings::settings_path().exists() && settings.start_minimized);
 
@@ -566,6 +567,46 @@ mod tests {
         assert!(bad.rotate_metrics[0]);
         assert!(bad.temp_bands.len() >= 2);
         assert!(bad.load_bands.len() >= 2);
+    }
+
+    #[test]
+    fn test_i18n_languages_and_langid_mapping() {
+        use crate::i18n::{lang_from_win32_langid, Language};
+
+        // Every language produces non-empty strings
+        for lang in Language::ALL {
+            let s = lang.strings();
+            assert!(!s.window_title.is_empty());
+            assert!(!s.sec_display.is_empty());
+            assert!(!s.sec_lighting.is_empty());
+            assert!(!s.sec_perf.is_empty());
+            assert!(s.metrics.iter().all(|m| !m.is_empty()));
+            assert!(s.modes.iter().all(|m| !m.is_empty()));
+            assert!(!lang.native_name().is_empty());
+            assert!(!lang.short_code().is_empty());
+        }
+
+        // Win32 LANGID mapping checks
+        assert_eq!(lang_from_win32_langid(0x0410), Language::It); // it-IT
+        assert_eq!(lang_from_win32_langid(0x0409), Language::En); // en-US
+        assert_eq!(lang_from_win32_langid(0x0407), Language::De); // de-DE
+        assert_eq!(lang_from_win32_langid(0x040C), Language::Fr); // fr-FR
+        assert_eq!(lang_from_win32_langid(0x0C0A), Language::Es); // es-ES
+        assert_eq!(lang_from_win32_langid(0x0416), Language::Pt); // pt-BR
+        assert_eq!(lang_from_win32_langid(0x0419), Language::Ru); // ru-RU
+        assert_eq!(lang_from_win32_langid(0x0804), Language::ZhCn); // zh-CN
+        assert_eq!(lang_from_win32_langid(0x0404), Language::ZhTw); // zh-TW
+        assert_eq!(lang_from_win32_langid(0x0411), Language::Ja); // ja-JP
+        assert_eq!(lang_from_win32_langid(0x0412), Language::Ko); // ko-KR
+
+        // Settings JSON roundtrip with language
+        let orig = AppSettings {
+            language: Language::Ja,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&orig).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.language, Language::Ja);
     }
 
     #[test]
