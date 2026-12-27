@@ -1,6 +1,6 @@
 [package]
 name = "ax120rust"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 description = "Ultra-lightweight pure-Rust Win32 replacement for Thermalright Control Center (TRCC.exe) on Assassin X 120 R Digital"
 license = "MIT"

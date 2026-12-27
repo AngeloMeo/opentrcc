@@ -2,6 +2,12 @@
 
 All notable changes to **Ax120Rust** will be documented in this file.
 
+## [1.1.1] - 2026-12-27
+
+### Added
+* Custom multi-resolution stylized application icon (`assets/app.ico`: 16×16, 24×24, 32×32, 48×48, 64×64, 256×256) embedded in the binary and applied to the foreground window titlebar (`ICON_SMALL`), taskbar & Alt+Tab switcher (`ICON_BIG`), and system tray.
+* Updated `docs/screenshot.png` showcasing the new icon and live language selector.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

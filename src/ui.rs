@@ -36,19 +36,22 @@ use windows_sys::Win32::UI::Shell::{
     NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetDlgItem,
-    GetMessageW, GetWindowRect, GetWindowTextW, LoadCursorW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
-    TrackPopupMenu, TranslateMessage, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
-    ES_AUTOHSCROLL, HICON, ICONINFO, IDC_ARROW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-    MF_UNCHECKED, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, SW_RESTORE, SW_SHOW,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY,
-    WM_DRAWITEM, WM_HSCROLL, WM_LBUTTONDBLCLK, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP,
-    WM_SETFONT, WM_USER, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
+    GetDlgItem, GetMessageW, GetWindowRect, GetWindowTextW, LoadCursorW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SendMessageW, SetForegroundWindow, SetWindowTextW,
+    ShowWindow, TrackPopupMenu, TranslateMessage, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, LR_DEFAULTCOLOR,
+    MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMRESUMESUSPEND, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_TOPALIGN, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_HSCROLL, WM_LBUTTONDBLCLK,
+    WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETFONT, WM_SETICON, WM_USER, WNDCLASSEXW,
+    WS_BORDER, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
+
+const APP_ICO: &[u8] = include_bytes!("../assets/app.ico");
 
 const WM_TRAYICON: u32 = WM_USER + 1;
 const WM_WORKER_UPDATE: u32 = WM_APP + 1;
@@ -141,6 +144,8 @@ struct UiRuntime {
     tray_hwnd: HWND,
     settings_hwnd: HWND,
     preview_hwnd: HWND,
+    app_icon_big: HICON,
+    app_icon_small: HICON,
     tray_icon: HICON,
     font_normal: HFONT,
     font_bold: HFONT,
@@ -189,6 +194,10 @@ pub fn run_tray_and_ui(controller: Arc<DisplayController>, start_minimized: bool
         };
         RegisterClassExW(&wc_tray);
 
+        let app_icon_big = load_embedded_icon(48);
+        let app_icon_small = load_embedded_icon(16);
+        let tray_icon = load_embedded_icon(32);
+
         let settings_cls = to_wide("Ax120RustSettingsWnd");
         let brush_bg = CreateSolidBrush(COL_BG);
         let wc_settings = WNDCLASSEXW {
@@ -198,12 +207,12 @@ pub fn run_tray_and_ui(controller: Arc<DisplayController>, start_minimized: bool
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: hinstance,
-            hIcon: ptr::null_mut(),
+            hIcon: app_icon_big,
             hCursor: LoadCursorW(ptr::null_mut(), IDC_ARROW),
             hbrBackground: brush_bg,
             lpszMenuName: ptr::null(),
             lpszClassName: settings_cls.as_ptr(),
-            hIconSm: ptr::null_mut(),
+            hIconSm: app_icon_small,
         };
         RegisterClassExW(&wc_settings);
 
@@ -240,7 +249,6 @@ pub fn run_tray_and_ui(controller: Arc<DisplayController>, start_minimized: bool
             ptr::null(),
         );
 
-        let tray_icon = create_tray_icon();
         add_tray_icon(tray_hwnd, tray_icon, "Ax120Rust — Assassin X 120 R Digital");
 
         let font_normal = create_font("Segoe UI", 15, FW_NORMAL as i32);
@@ -255,6 +263,8 @@ pub fn run_tray_and_ui(controller: Arc<DisplayController>, start_minimized: bool
                 tray_hwnd,
                 settings_hwnd: ptr::null_mut(),
                 preview_hwnd: ptr::null_mut(),
+                app_icon_big,
+                app_icon_small,
                 tray_icon,
                 font_normal,
                 font_bold,
@@ -291,7 +301,15 @@ pub fn run_tray_and_ui(controller: Arc<DisplayController>, start_minimized: bool
                 DestroyWindow(rt.settings_hwnd);
             }
             remove_tray_icon(rt.tray_hwnd);
-            DestroyIcon(rt.tray_icon);
+            if !rt.tray_icon.is_null() {
+                DestroyIcon(rt.tray_icon);
+            }
+            if !rt.app_icon_big.is_null() {
+                DestroyIcon(rt.app_icon_big);
+            }
+            if !rt.app_icon_small.is_null() {
+                DestroyIcon(rt.app_icon_small);
+            }
             DestroyWindow(rt.tray_hwnd);
             DeleteObject(rt.font_normal);
             DeleteObject(rt.font_bold);
@@ -323,61 +341,57 @@ unsafe fn create_font(face: &str, height: i32, weight: i32) -> HFONT {
     )
 }
 
-unsafe fn create_tray_icon() -> HICON {
-    const W: usize = 32;
-    const H: usize = 32;
-    let mut color_pixels = [0u32; W * H];
-    let mut mask_bits = [0u8; (W / 8) * H];
+/// Loads the exact requested resolution (`16`, `24`, `32`, `48`, `64`, `256`)
+/// from the embedded multi-resolution PNG-compressed `assets/app.ico`.
+pub(crate) unsafe fn load_embedded_icon(target_size: i32) -> HICON {
+    if APP_ICO.len() < 6 {
+        return ptr::null_mut();
+    }
+    let count = u16::from_le_bytes([APP_ICO[4], APP_ICO[5]]) as usize;
+    if APP_ICO.len() < 6 + count * 16 || count == 0 {
+        return ptr::null_mut();
+    }
 
-    for y in 0..H {
-        for x in 0..W {
-            let dx = x as f32 - 15.5;
-            let dy = y as f32 - 15.5;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist <= 14.5 {
-                let px = if dist >= 11.2 {
-                    0xFF_00_C8_FFu32
-                } else if ((10..=14).contains(&x) && (10..=21).contains(&y))
-                    || ((17..=21).contains(&x) && (10..=21).contains(&y))
-                    || ((10..=21).contains(&x) && (y == 10 || y == 15 || y == 21))
-                {
-                    0xFF_00_EB_FFu32
-                } else {
-                    0xFF_14_18_22u32
-                };
-                color_pixels[y * W + x] = px;
-            } else {
-                mask_bits[y * (W / 8) + (x / 8)] |= 1 << (7 - (x % 8));
-            }
+    // Pick closest resolution entry to target_size
+    let mut best_entry: Option<(usize, usize, i32)> = None;
+    for i in 0..count {
+        let base = 6 + i * 16;
+        let raw_w = APP_ICO[base];
+        let w = if raw_w == 0 { 256 } else { raw_w as i32 };
+        let bytes_len = u32::from_le_bytes([
+            APP_ICO[base + 8],
+            APP_ICO[base + 9],
+            APP_ICO[base + 10],
+            APP_ICO[base + 11],
+        ]) as usize;
+        let offset = u32::from_le_bytes([
+            APP_ICO[base + 12],
+            APP_ICO[base + 13],
+            APP_ICO[base + 14],
+            APP_ICO[base + 15],
+        ]) as usize;
+        if offset + bytes_len > APP_ICO.len() {
+            continue;
+        }
+        let diff = (w - target_size).abs();
+        if best_entry.is_none_or(|(_, _, best_diff)| diff < best_diff) {
+            best_entry = Some((offset, bytes_len, diff));
         }
     }
 
-    let hbm_color = windows_sys::Win32::Graphics::Gdi::CreateBitmap(
-        W as i32,
-        H as i32,
-        1,
-        32,
-        color_pixels.as_ptr() as *const _,
-    );
-    let hbm_mask = windows_sys::Win32::Graphics::Gdi::CreateBitmap(
-        W as i32,
-        H as i32,
-        1,
-        1,
-        mask_bits.as_ptr() as *const _,
-    );
-
-    let ii = ICONINFO {
-        fIcon: 1,
-        xHotspot: 0,
-        yHotspot: 0,
-        hbmMask: hbm_mask,
-        hbmColor: hbm_color,
-    };
-    let icon = CreateIconIndirect(&ii);
-    DeleteObject(hbm_color);
-    DeleteObject(hbm_mask);
-    icon
+    if let Some((offset, bytes_len, _)) = best_entry {
+        CreateIconFromResourceEx(
+            APP_ICO[offset..offset + bytes_len].as_ptr(),
+            bytes_len as u32,
+            1,
+            0x0003_0000,
+            target_size,
+            target_size,
+            LR_DEFAULTCOLOR,
+        )
+    } else {
+        ptr::null_mut()
+    }
 }
 
 unsafe fn add_tray_icon(hwnd: HWND, icon: HICON, tip: &str) {
@@ -694,6 +708,20 @@ unsafe fn open_or_focus_settings() {
 
     if hwnd.is_null() {
         return;
+    }
+
+    let (icon_big, icon_small) = UI_STATE.with(|cell| {
+        let b = cell.borrow();
+        let Some(rt) = b.as_ref() else {
+            return (ptr::null_mut(), ptr::null_mut());
+        };
+        (rt.app_icon_big, rt.app_icon_small)
+    });
+    if !icon_big.is_null() {
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, icon_big as isize);
+    }
+    if !icon_small.is_null() {
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, icon_small as isize);
     }
 
     let dark: i32 = 1;

@@ -610,6 +610,18 @@ mod tests {
     }
 
     #[test]
+    fn test_embedded_app_icon_loads_all_sizes() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon;
+        for sz in [16, 32, 48] {
+            let h = unsafe { crate::ui::load_embedded_icon(sz) };
+            assert!(!h.is_null(), "failed to load embedded icon at {sz}x{sz}");
+            unsafe {
+                DestroyIcon(h);
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "requires local NVIDIA GPU and Thermalright AX120 USB hardware"]
     fn test_live_nvml_and_hid_probe() {
         let mut sensors = HardwareSensors::new();
